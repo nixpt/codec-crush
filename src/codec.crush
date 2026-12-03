@@ -96,7 +96,7 @@ fn b64_encode_with(s, alpha, pad) {
 
 fn b64_decode_with(encoded, alpha) {
     let s = str.trim(encoded)
-    while str.ends_with(s, "=") == 1 {
+    while str.ends_with(s, "=") {
         s = str.substring(s, 0, str.len(s) - 1)
     }
     let n = str.len(s)
@@ -188,7 +188,7 @@ fn base32_encode(s) {
 fn base32_decode(encoded) {
     let alpha = "ABCDEFGHIJKLMNOPQRSTUVWXYZ234567"
     let s = str.to_upper(str.trim(encoded))
-    while str.ends_with(s, "=") == 1 {
+    while str.ends_with(s, "=") {
         s = str.substring(s, 0, str.len(s) - 1)
     }
     let out = []
