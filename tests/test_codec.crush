@@ -1,0 +1,32 @@
+import codec { hex_encode, hex_decode, base64_encode, base64_decode, base64url_encode, base64url_decode, base32_encode, base32_decode }
+import crush_test { suite_new, suite_test, suite_run, assert_eq, assert_true }
+
+fn main() {
+    let s = suite_new("codec.crush", "tests/test_codec.crush")
+
+    suite_test(s, "Hex RFC 4648 vectors", || {
+        assert_eq(hex_encode("foobar"), "666f6f626172", "hex encode")
+        let d = hex_decode("666F6F626172")
+        assert_true(d.ok, "hex decode ok")
+        assert_eq(d.value, "foobar", "hex decode")
+    })
+
+    suite_test(s, "Base64 & Base64URL RFC 4648 vectors", || {
+        assert_eq(base64_encode("f"), "Zg==", "b64 f")
+        assert_eq(base64_encode("fo"), "Zm8=", "b64 fo")
+        assert_eq(base64_encode("foobar"), "Zm9vYmFy", "b64 foobar")
+        assert_eq(base64_decode("Zm9vYmFy").value, "foobar", "b64 decode")
+        let u = base64url_encode("hello?world/1+2")
+        assert_eq(base64url_decode(u).value, "hello?world/1+2", "b64url round-trip")
+    })
+
+    suite_test(s, "Base32 RFC 4648 vectors", || {
+        assert_eq(base32_encode("f"), "MY======", "b32 f")
+        assert_eq(base32_encode("foobar"), "MZXW6YTBOI======", "b32 foobar")
+        let d = base32_decode("MZXW6YTBOI======")
+        assert_true(d.ok, "b32 decode ok")
+        assert_eq(d.value, "foobar", "b32 decode")
+    })
+
+    suite_run(s, "text", "")
+}

@@ -1,0 +1,212 @@
+// ============================================================================
+// codec.crush — Pure-Crush Hex, Base64, Base64URL & Base32 (Zero Capabilities)
+// ============================================================================
+
+fn str_to_u8(s) {
+    let out = []
+    for i in 0..str.len(s) {
+        out.push(conv.ord(str.char_at(s, i)) % 256)
+    }
+    return out
+}
+
+fn u8_to_str(arr) {
+    let out = []
+    for i in 0..len(arr) {
+        out.push(conv.chr(arr[i]))
+    }
+    return str.join(out, "")
+}
+
+// --- Hex --------------------------------------------------------------------
+
+fn hex_encode(s) {
+    let digits = "0123456789abcdef"
+    let bytes = str_to_u8(s)
+    let out = []
+    for i in 0..len(bytes) {
+        let b = bytes[i]
+        out.push(str.char_at(digits, (b / 16) % 16))
+        out.push(str.char_at(digits, b % 16))
+    }
+    return str.join(out, "")
+}
+
+fn hex_decode(hex) {
+    let s = str.to_lower(str.trim(hex))
+    let n = str.len(s)
+    if n % 2 != 0 {
+        return {"ok": false, "value": "", "error": "odd hex length"}
+    }
+    let digits = "0123456789abcdef"
+    let out = []
+    let i = 0
+    while i < n {
+        let hi = str.index_of(digits, str.char_at(s, i))
+        let lo = str.index_of(digits, str.char_at(s, i + 1))
+        if hi < 0 || lo < 0 {
+            return {"ok": false, "value": "", "error": "invalid hex char"}
+        }
+        out.push(hi * 16 + lo)
+        i = i + 2
+    }
+    return {"ok": true, "value": u8_to_str(out), "error": ""}
+}
+
+// --- Base64 & Base64URL -----------------------------------------------------
+
+fn b64_encode_with(s, alpha, pad) {
+    let bytes = str_to_u8(s)
+    let n = len(bytes)
+    let out = []
+    let i = 0
+    while i < n {
+        let b0 = bytes[i]
+        let has1 = i + 1 < n
+        let has2 = i + 2 < n
+        let b1 = 0
+        if has1 {
+            b1 = bytes[i + 1]
+        }
+        let b2 = 0
+        if has2 {
+            b2 = bytes[i + 2]
+        }
+        let triple = b0 * 65536 + b1 * 256 + b2
+        out.push(str.char_at(alpha, (triple / 262144) % 64))
+        out.push(str.char_at(alpha, (triple / 4096) % 64))
+        if has1 {
+            out.push(str.char_at(alpha, (triple / 64) % 64))
+        } else {
+            if pad {
+                out.push("=")
+            }
+        }
+        if has2 {
+            out.push(str.char_at(alpha, triple % 64))
+        } else {
+            if pad {
+                out.push("=")
+            }
+        }
+        i = i + 3
+    }
+    return str.join(out, "")
+}
+
+fn b64_decode_with(encoded, alpha) {
+    let s = str.trim(encoded)
+    while str.ends_with(s, "=") == 1 {
+        s = str.substring(s, 0, str.len(s) - 1)
+    }
+    let n = str.len(s)
+    if n % 4 == 1 {
+        return {"ok": false, "value": "", "error": "invalid base64 length"}
+    }
+    let out = []
+    let i = 0
+    while i < n {
+        let v0 = str.index_of(alpha, str.char_at(s, i))
+        let v1 = str.index_of(alpha, str.char_at(s, i + 1))
+        if v0 < 0 || v1 < 0 {
+            return {"ok": false, "value": "", "error": "invalid base64 character"}
+        }
+        let has2 = i + 2 < n
+        let has3 = i + 3 < n
+        let v2 = 0
+        let v3 = 0
+        if has2 {
+            v2 = str.index_of(alpha, str.char_at(s, i + 2))
+            if v2 < 0 {
+                return {"ok": false, "value": "", "error": "invalid base64 character"}
+            }
+        }
+        if has3 {
+            v3 = str.index_of(alpha, str.char_at(s, i + 3))
+            if v3 < 0 {
+                return {"ok": false, "value": "", "error": "invalid base64 character"}
+            }
+        }
+        let triple = v0 * 262144 + v1 * 4096 + v2 * 64 + v3
+        out.push((triple / 65536) % 256)
+        if has2 {
+            out.push((triple / 256) % 256)
+        }
+        if has3 {
+            out.push(triple % 256)
+        }
+        i = i + 4
+    }
+    return {"ok": true, "value": u8_to_str(out), "error": ""}
+}
+
+fn base64_encode(s) {
+    return b64_encode_with(s, "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/", true)
+}
+
+fn base64_decode(s) {
+    return b64_decode_with(s, "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/")
+}
+
+fn base64url_encode(s) {
+    return b64_encode_with(s, "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_", false)
+}
+
+fn base64url_decode(s) {
+    return b64_decode_with(s, "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_")
+}
+
+// --- Base32 (RFC 4648) ------------------------------------------------------
+
+fn base32_encode(s) {
+    let alpha = "ABCDEFGHIJKLMNOPQRSTUVWXYZ234567"
+    let bytes = str_to_u8(s)
+    let out = []
+    let buf = 0
+    let bits = 0
+    for i in 0..len(bytes) {
+        buf = buf * 256 + bytes[i]
+        bits = bits + 8
+        while bits >= 5 {
+            bits = bits - 5
+            let div = conv.to_int(math.pow(2, bits))
+            let idx = (buf / div) % 32
+            buf = buf % div
+            out.push(str.char_at(alpha, idx))
+        }
+    }
+    if bits > 0 {
+        let mul = conv.to_int(math.pow(2, 5 - bits))
+        out.push(str.char_at(alpha, (buf * mul) % 32))
+    }
+    while len(out) % 8 != 0 {
+        out.push("=")
+    }
+    return str.join(out, "")
+}
+
+fn base32_decode(encoded) {
+    let alpha = "ABCDEFGHIJKLMNOPQRSTUVWXYZ234567"
+    let s = str.to_upper(str.trim(encoded))
+    while str.ends_with(s, "=") == 1 {
+        s = str.substring(s, 0, str.len(s) - 1)
+    }
+    let out = []
+    let buf = 0
+    let bits = 0
+    for i in 0..str.len(s) {
+        let v = str.index_of(alpha, str.char_at(s, i))
+        if v < 0 {
+            return {"ok": false, "value": "", "error": "invalid base32 character"}
+        }
+        buf = buf * 32 + v
+        bits = bits + 5
+        if bits >= 8 {
+            bits = bits - 8
+            let div = conv.to_int(math.pow(2, bits))
+            out.push((buf / div) % 256)
+            buf = buf % div
+        }
+    }
+    return {"ok": true, "value": u8_to_str(out), "error": ""}
+}
