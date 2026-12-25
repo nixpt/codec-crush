@@ -1,5 +1,5 @@
-import codec { hex_encode, hex_decode, base64_encode, base64_decode, base64url_encode, base64url_decode, base32_encode, base32_decode }
-import crush_test { suite_new, suite_test, suite_run, assert_eq, assert_true }
+import codec { hex_encode, hex_decode, base64_encode, base64_decode, base64url_encode, base64url_decode, base32_encode, base32_decode, hex_encode_bytes, base64_encode_bytes, base64url_encode_bytes, base32_encode_bytes }
+import crush_test { suite_new, suite_test, suite_run, assert_eq, assert_true, assert_false }
 
 fn main() {
     let s = suite_new("codec.crush", "tests/test_codec.crush")
@@ -26,6 +26,53 @@ fn main() {
         let d = base32_decode("MZXW6YTBOI======")
         assert_true(d.ok, "b32 decode ok")
         assert_eq(d.value, "foobar", "b32 decode")
+    })
+
+    suite_test(s, "non-ASCII text is encoded as UTF-8 bytes", || {
+        assert_eq(hex_encode("é"), "c3a9", "hex é")
+        assert_eq(hex_encode("✓"), "e29c93", "hex ✓")
+        assert_eq(hex_encode("😀"), "f09f9880", "hex 4-byte")
+        assert_eq(base64_encode("é"), "w6k=", "b64 é")
+        assert_eq(base64_encode("😀"), "8J+YgA==", "b64 4-byte")
+        assert_eq(base64url_encode("😀"), "8J-YgA", "b64url 4-byte")
+        assert_eq(base32_encode("✓"), "4KOJG===", "b32 ✓")
+        assert_eq(base64_encode("héllo ✓ 😀"), "aMOpbGxvIOKckyDwn5iA", "b64 mixed")
+        assert_eq(base32_encode("héllo ✓ 😀"), "NDB2S3DMN4QOFHETEDYJ7GEA", "b32 mixed")
+    })
+
+    suite_test(s, "non-ASCII text round-trips", || {
+        let t = "héllo ✓ 😀"
+        assert_eq(hex_decode(hex_encode(t)).value, t, "hex")
+        assert_eq(base64_decode(base64_encode(t)).value, t, "b64")
+        assert_eq(base64url_decode(base64url_encode(t)).value, t, "b64url")
+        assert_eq(base32_decode(base32_encode(t)).value, t, "b32")
+        assert_eq(base64_decode("8J+YgA==").value, "😀", "b64 decode 4-byte")
+    })
+
+    suite_test(s, "binary data goes through bytes", || {
+        assert_eq(hex_encode_bytes([0, 255]), "00ff", "hex bytes")
+        assert_eq(base64_encode_bytes([0, 255, 128]), "AP+A", "b64 bytes")
+        assert_eq(base64url_encode_bytes([251, 255]), "-_8", "b64url bytes")
+        assert_eq(base32_encode_bytes([255]), "74======", "b32 bytes")
+        let d = base64_decode("AP+A")
+        assert_false(d.ok, "binary is not text")
+        assert_eq(len(d.bytes), 3, "bytes len")
+        assert_eq(d.bytes[0], 0, "byte 0")
+        assert_eq(d.bytes[1], 255, "byte 1")
+        assert_eq(d.bytes[2], 128, "byte 2")
+        let h = hex_decode("c3a9")
+        assert_true(h.ok, "text decode ok")
+        assert_eq(len(h.bytes), 2, "text bytes len")
+    })
+
+    suite_test(s, "invalid UTF-8 is refused, not mangled", || {
+        assert_false(hex_decode("c328").ok, "bad continuation")
+        assert_false(hex_decode("c0af").ok, "overlong")
+        assert_false(hex_decode("eda080").ok, "surrogate")
+        assert_false(hex_decode("e282").ok, "truncated")
+        assert_false(hex_decode("f4908080").ok, "past U+10FFFF")
+        assert_false(hex_decode("80").ok, "lone continuation")
+        assert_eq(len(hex_decode("c328").bytes), 2, "bytes still given")
     })
 
     suite_run(s, "text", "")

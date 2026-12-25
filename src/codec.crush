@@ -2,27 +2,118 @@
 // codec.crush — Pure-Crush Hex, Base64, Base64URL & Base32 (Zero Capabilities)
 // ============================================================================
 
-fn str_to_u8(s) {
+// --- UTF-8 ------------------------------------------------------------------
+// Text goes in and out as UTF-8 bytes (RFC 3629), so "é" is the two bytes C3 A9.
+// The helpers walk characters with str.char_at and skip the "" it returns past
+// the end, so they work whether str.len counts bytes (older crush-run) or chars.
+
+fn utf8_encode(s) {
     let out = []
     for i in 0..str.len(s) {
-        out.push(conv.ord(str.char_at(s, i)) % 256)
+        let ch = str.char_at(s, i)
+        if ch != "" {
+            let cp = conv.ord(ch)
+            if cp < 128 {
+                out.push(cp)
+            } else {
+                if cp < 2048 {
+                    out.push(192 + cp / 64)
+                    out.push(128 + cp % 64)
+                } else {
+                    if cp < 65536 {
+                        out.push(224 + cp / 4096)
+                        out.push(128 + (cp / 64) % 64)
+                        out.push(128 + cp % 64)
+                    } else {
+                        out.push(240 + cp / 262144)
+                        out.push(128 + (cp / 4096) % 64)
+                        out.push(128 + (cp / 64) % 64)
+                        out.push(128 + cp % 64)
+                    }
+                }
+            }
+        }
     }
     return out
 }
 
-fn u8_to_str(arr) {
+// Strict decoder: refuses overlong forms, surrogates, code points past U+10FFFF
+// and truncated sequences. Returns {ok, value, error}.
+fn utf8_decode(arr) {
+    let n = len(arr)
     let out = []
-    for i in 0..len(arr) {
-        out.push(conv.chr(arr[i]))
+    let i = 0
+    while i < n {
+        let b0 = arr[i]
+        let cp = b0
+        let need = 0
+        let min = 0
+        if b0 >= 128 {
+            if b0 >= 194 && b0 <= 223 {
+                cp = b0 - 192
+                need = 1
+                min = 128
+            } else {
+                if b0 >= 224 && b0 <= 239 {
+                    cp = b0 - 224
+                    need = 2
+                    min = 2048
+                } else {
+                    if b0 >= 240 && b0 <= 244 {
+                        cp = b0 - 240
+                        need = 3
+                        min = 65536
+                    } else {
+                        return failed("not valid UTF-8")
+                    }
+                }
+            }
+        }
+        if i + need >= n {
+            return failed("not valid UTF-8")
+        }
+        let j = 1
+        while j <= need {
+            let b = arr[i + j]
+            if b < 128 || b > 191 {
+                return failed("not valid UTF-8")
+            }
+            cp = cp * 64 + (b - 128)
+            j = j + 1
+        }
+        if cp < min || (cp >= 55296 && cp <= 57343) || cp > 1114111 {
+            return failed("not valid UTF-8")
+        }
+        out.push(conv.chr(cp))
+        i = i + need + 1
     }
-    return str.join(out, "")
+    return {"ok": true, "value": str.join(out, ""), "error": ""}
+}
+
+// A decoder's result: {ok, value, bytes, error}. bytes is always the decoded
+// bytes (0-255); value is their UTF-8 text, and ok is false when they are not
+// valid UTF-8 (binary data: read bytes instead).
+fn decoded(arr) {
+    let t = utf8_decode(arr)
+    if t.ok {
+        return {"ok": true, "value": t.value, "bytes": arr, "error": ""}
+    }
+    let msg = "decoded bytes are not valid UTF-8 (binary data: use bytes)"
+    return {"ok": false, "value": "", "bytes": arr, "error": msg}
+}
+
+fn failed(msg) {
+    return {"ok": false, "value": "", "bytes": [], "error": msg}
 }
 
 // --- Hex --------------------------------------------------------------------
 
 fn hex_encode(s) {
+    return hex_encode_bytes(utf8_encode(s))
+}
+
+fn hex_encode_bytes(bytes) {
     let digits = "0123456789abcdef"
-    let bytes = str_to_u8(s)
     let out = []
     for i in 0..len(bytes) {
         let b = bytes[i]
@@ -36,7 +127,7 @@ fn hex_decode(hex) {
     let s = str.to_lower(str.trim(hex))
     let n = str.len(s)
     if n % 2 != 0 {
-        return {"ok": false, "value": "", "error": "odd hex length"}
+        return failed("odd hex length")
     }
     let digits = "0123456789abcdef"
     let out = []
@@ -45,18 +136,17 @@ fn hex_decode(hex) {
         let hi = str.index_of(digits, str.char_at(s, i))
         let lo = str.index_of(digits, str.char_at(s, i + 1))
         if hi < 0 || lo < 0 {
-            return {"ok": false, "value": "", "error": "invalid hex char"}
+            return failed("invalid hex char")
         }
         out.push(hi * 16 + lo)
         i = i + 2
     }
-    return {"ok": true, "value": u8_to_str(out), "error": ""}
+    return decoded(out)
 }
 
 // --- Base64 & Base64URL -----------------------------------------------------
 
-fn b64_encode_with(s, alpha, pad) {
-    let bytes = str_to_u8(s)
+fn b64_encode_with(bytes, alpha, pad) {
     let n = len(bytes)
     let out = []
     let i = 0
@@ -101,7 +191,7 @@ fn b64_decode_with(encoded, alpha) {
     }
     let n = str.len(s)
     if n % 4 == 1 {
-        return {"ok": false, "value": "", "error": "invalid base64 length"}
+        return failed("invalid base64 length")
     }
     let out = []
     let i = 0
@@ -109,7 +199,7 @@ fn b64_decode_with(encoded, alpha) {
         let v0 = str.index_of(alpha, str.char_at(s, i))
         let v1 = str.index_of(alpha, str.char_at(s, i + 1))
         if v0 < 0 || v1 < 0 {
-            return {"ok": false, "value": "", "error": "invalid base64 character"}
+            return failed("invalid base64 character")
         }
         let has2 = i + 2 < n
         let has3 = i + 3 < n
@@ -118,13 +208,13 @@ fn b64_decode_with(encoded, alpha) {
         if has2 {
             v2 = str.index_of(alpha, str.char_at(s, i + 2))
             if v2 < 0 {
-                return {"ok": false, "value": "", "error": "invalid base64 character"}
+                return failed("invalid base64 character")
             }
         }
         if has3 {
             v3 = str.index_of(alpha, str.char_at(s, i + 3))
             if v3 < 0 {
-                return {"ok": false, "value": "", "error": "invalid base64 character"}
+                return failed("invalid base64 character")
             }
         }
         let triple = v0 * 262144 + v1 * 4096 + v2 * 64 + v3
@@ -137,11 +227,15 @@ fn b64_decode_with(encoded, alpha) {
         }
         i = i + 4
     }
-    return {"ok": true, "value": u8_to_str(out), "error": ""}
+    return decoded(out)
 }
 
 fn base64_encode(s) {
-    return b64_encode_with(s, "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/", true)
+    return base64_encode_bytes(utf8_encode(s))
+}
+
+fn base64_encode_bytes(bytes) {
+    return b64_encode_with(bytes, "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/", true)
 }
 
 fn base64_decode(s) {
@@ -149,7 +243,11 @@ fn base64_decode(s) {
 }
 
 fn base64url_encode(s) {
-    return b64_encode_with(s, "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_", false)
+    return base64url_encode_bytes(utf8_encode(s))
+}
+
+fn base64url_encode_bytes(bytes) {
+    return b64_encode_with(bytes, "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_", false)
 }
 
 fn base64url_decode(s) {
@@ -159,8 +257,11 @@ fn base64url_decode(s) {
 // --- Base32 (RFC 4648) ------------------------------------------------------
 
 fn base32_encode(s) {
+    return base32_encode_bytes(utf8_encode(s))
+}
+
+fn base32_encode_bytes(bytes) {
     let alpha = "ABCDEFGHIJKLMNOPQRSTUVWXYZ234567"
-    let bytes = str_to_u8(s)
     let out = []
     let buf = 0
     let bits = 0
@@ -197,7 +298,7 @@ fn base32_decode(encoded) {
     for i in 0..str.len(s) {
         let v = str.index_of(alpha, str.char_at(s, i))
         if v < 0 {
-            return {"ok": false, "value": "", "error": "invalid base32 character"}
+            return failed("invalid base32 character")
         }
         buf = buf * 32 + v
         bits = bits + 5
@@ -208,5 +309,5 @@ fn base32_decode(encoded) {
             buf = buf % div
         }
     }
-    return {"ok": true, "value": u8_to_str(out), "error": ""}
+    return decoded(out)
 }
