@@ -75,5 +75,29 @@ fn main() {
         assert_eq(len(hex_decode("c328").bytes), 2, "bytes still given")
     })
 
+    suite_test(s, "*_encode_bytes refuses non-bytes", || {
+        let bad = [[256], [-1], [1.5], ["a"], [0, 4096]]
+        for i in 0..len(bad) {
+            let b = bad[i]
+            let n = " accepted bad item " + conv.to_str(i)
+            assert_false(returns(|| => hex_encode_bytes(b)), "hex" + n)
+            assert_false(returns(|| => base64_encode_bytes(b)), "base64" + n)
+            assert_false(returns(|| => base64url_encode_bytes(b)), "base64url" + n)
+            assert_false(returns(|| => base32_encode_bytes(b)), "base32" + n)
+        }
+        assert_eq(hex_encode_bytes([0, 255]), "00ff", "edges 0 and 255 still encode")
+        assert_eq(hex_encode_bytes([]), "", "empty array")
+    })
+
     suite_run(s, "text", "")
+}
+
+// true when f returns, false when it throws
+fn returns(f) {
+    try {
+        f()
+    } catch e {
+        return false
+    }
+    return true
 }

@@ -108,11 +108,26 @@ fn failed(msg) {
 
 // --- Hex --------------------------------------------------------------------
 
+// Throws (catchable) unless every item is an integer 0-255. The *_encode_bytes
+// functions call it, so a bad array fails loudly instead of encoding garbage.
+fn check_bytes(bytes, who) {
+    for i in 0..len(bytes) {
+        let b = bytes[i]
+        if conv.type_of(b) != "int" {
+            throw who + ": item " + conv.to_str(i) + " is not an integer byte: " + conv.to_str(b)
+        }
+        if b < 0 or b > 255 {
+            throw who + ": item " + conv.to_str(i) + " is out of range 0-255: " + conv.to_str(b)
+        }
+    }
+}
+
 fn hex_encode(s) {
     return hex_encode_bytes(utf8_encode(s))
 }
 
 fn hex_encode_bytes(bytes) {
+    check_bytes(bytes, "hex_encode_bytes")
     let digits = "0123456789abcdef"
     let out = []
     for i in 0..len(bytes) {
@@ -235,6 +250,7 @@ fn base64_encode(s) {
 }
 
 fn base64_encode_bytes(bytes) {
+    check_bytes(bytes, "base64_encode_bytes")
     return b64_encode_with(bytes, "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/", true)
 }
 
@@ -247,6 +263,7 @@ fn base64url_encode(s) {
 }
 
 fn base64url_encode_bytes(bytes) {
+    check_bytes(bytes, "base64url_encode_bytes")
     return b64_encode_with(bytes, "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_", false)
 }
 
@@ -261,6 +278,7 @@ fn base32_encode(s) {
 }
 
 fn base32_encode_bytes(bytes) {
+    check_bytes(bytes, "base32_encode_bytes")
     let alpha = "ABCDEFGHIJKLMNOPQRSTUVWXYZ234567"
     let out = []
     let buf = 0
