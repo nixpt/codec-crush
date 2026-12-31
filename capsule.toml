@@ -1,6 +1,6 @@
 [capsule]
 name        = "codec"
-version     = "0.1.0"
+version     = "0.1.1"
 description = "Pure-Crush RFC 4648 encoders/decoders (zero capabilities): Hex, Base64, Base64URL, and Base32."
 entry       = "src/codec.crush"
 language    = "crush"

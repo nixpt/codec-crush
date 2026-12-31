@@ -10,7 +10,7 @@ Add it to your `capsule.toml`:
 [[dependencies]]
 name = "codec"
 git  = "https://github.com/nixpt/codec-crush"
-tag  = "v0.1.0"
+tag  = "v0.1.1"
 ```
 
 then `import codec` in your program. The library needs no capabilities unless its
